@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>避碰規則模擬器 COLREGs Simulator</title>
+<style>
+:root{--bg:#0b1622;--panel:#122334;--panel2:#0f1e2e;--ink:#e8f1f8;--mut:#9db4c6;--acc:#ffb454;--acc2:#4fc3f7;--acc3:#81c784;--red:#ef5350;--line:#24405a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.55}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}
+h1{font-size:1.55rem;margin:0 0 4px}
+h1 .en{color:var(--acc2);font-size:1.02rem;font-weight:600}
+.sub{color:var(--mut);margin:0;font-size:.93rem}
+.warn{background:#3a2410;border:1px solid var(--acc);border-radius:10px;padding:10px 14px;color:#ffd9a0;font-size:.93rem}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{font-size:1.05rem;margin:0 0 10px;color:var(--acc)}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.ctl label{display:flex;justify-content:space-between;font-size:.9rem;color:var(--mut);margin-bottom:4px}
+.ctl label b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:.93rem;cursor:pointer}
+button.on{background:var(--acc);color:#1a1206;border-color:var(--acc);font-weight:700}
+canvas{width:100%;height:auto;display:block;background:#08131f;border:1px solid var(--line);border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{font-size:.8rem;color:var(--mut)}
+.stat .v{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:.8rem;color:var(--mut)}
+.badge{display:inline-block;padding:4px 14px;border-radius:999px;font-weight:700;font-size:1rem}
+.badge.danger{background:var(--red);color:#fff}
+.badge.safe{background:var(--acc3);color:#0d2410}
+.badge.info{background:var(--acc2);color:#06222f}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.shipcard{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+.shipcard h3{margin:0 0 6px;font-size:1rem}
+.giveway{color:var(--red);font-weight:700}
+.standon{color:var(--acc3);font-weight:700}
+ul{margin:6px 0;padding-left:20px}
+.note{color:var(--mut);font-size:.9rem}
+footer{max-width:1080px;margin:auto;padding:0 16px 30px;color:var(--mut);font-size:.85rem}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+.eq{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88rem;overflow-x:auto;white-space:pre}
+</style>
+</head>
+<body>
+<header>
+<h1>避碰規則模擬器 <span class="en">COLREGs Simulator</span></h1>
+<p class="sub">依《國際海上避碰規則》（COLREGs）分類對遇、交叉與追越局面，計算最近接近點 CPA 與到達時間 TCPA，並判定讓路船／直航船義務；可試行改向，立即看 CPA 如何變化。</p>
+</header>
+<main>
+<div class="warn">⚠️ 教學用途，非官方航行指引：本頁的分類門檻（如對遇航向差 ≤10°、安全 CPA 1 海里）為教學示意，實際避碰須依 COLREGs 原文、良好船藝與當下情勢判斷，不得作為航行依據。</div>
+
+<section class="card">
+<h2>局面設定（本船在原點）</h2>
+<div class="btnrow" style="margin:0 0 12px">
+<button data-preset="headon">對遇 Head-on</button>
+<button data-preset="crossStbd">右舷交叉 Crossing</button>
+<button data-preset="crossPort">左舷交叉</button>
+<button data-preset="overtake">本船追越 Overtaking</button>
+<button data-preset="overtaken">被追越</button>
+<button data-preset="safe">安全通過</button>
+</div>
+<div class="controls">
+<div class="ctl"><label>本船航向<b id="ownCourseVal"></b></label>
+<input type="range" id="ownCourse" min="0" max="355" step="5" value="0"></div>
+<div class="ctl"><label>本船船速<b id="ownSpeedVal"></b></label>
+<input type="range" id="ownSpeed" min="2" max="25" step="0.5" value="12"></div>
+<div class="ctl"><label>目標方位（自本船）<b id="tgtBearingVal"></b></label>
+<input type="range" id="tgtBearing" min="0" max="355" step="5" value="0"></div>
+<div class="ctl"><label>目標距離<b id="tgtRangeVal"></b></label>
+<input type="range" id="tgtRange" min="1" max="20" step="0.5" value="10"></div>
+<div class="ctl"><label>目標航向<b id="tgtCourseVal"></b></label>
+<input type="range" id="tgtCourse" min="0" max="355" step="5" value="180"></div>
+<div class="ctl"><label>目標船速<b id="tgtSpeedVal"></b></label>
+<input type="range" id="tgtSpeed" min="2" max="25" step="0.5" value="12"></div>
+<div class="ctl"><label>安全 CPA 門檻（教學）<b id="safeVal"></b></label>
+<input type="range" id="safeCpa" min="0.2" max="3" step="0.1" value="1"></div>
+<div class="ctl"><label>試行改向 Δ（右轉為正）<b id="alterVal"></b></label>
+<input type="range" id="alter" min="-60" max="60" step="5" value="0"></div>
+</div>
+<div class="btnrow">
+<button id="playBtn" class="on">⏸ 暫停</button>
+<button id="restartBtn">↺ 時間歸零</button>
+<span class="note" id="clock"></span>
+</div>
+</section>
+
+<section class="card">
+<h2>判定結果</h2>
+<p><span class="badge info" id="classBadge">—</span> <span class="badge safe" id="riskBadge">—</span></p>
+<div class="stats" id="stats"></div>
+<div class="duo" style="margin-top:12px">
+<div class="shipcard"><h3>🚢 本船</h3><div id="ownDuty"></div></div>
+<div class="shipcard"><h3>🚢 目標船</h3><div id="tgtDuty"></div></div>
+</div>
+<p class="note" id="alterNote"></p>
+</section>
+
+<section class="card">
+<h2>真運動圖（北向上，虛線為預測航跡）</h2>
+<canvas id="plot" width="960" height="640"></canvas>
+<div class="legend">
+<span><span class="sw" style="background:#4fc3f7"></span>本船</span>
+<span><span class="sw" style="background:#ffb454"></span>目標船</span>
+<span><span class="sw" style="background:#ef5350"></span>CPA 位置（相對）</span>
+<span>圓圈：以本船為中心的距離環（2 海里間隔）</span>
+</div>
+</section>
+
+<section class="card">
+<h2>相對運動與規則對照</h2>
+<div class="eq">相對位置 r = p_目標 − p_本船；相對速度 v = v_目標 − v_本船
+TCPA = −(r·v)/|v|²；CPA = |r + v·TCPA|（TCPA&lt;0 表示最近點已過）
+追越（Rule 13）：自他船船尾扇區（正橫後 &gt;22.5°，即相對方位 &gt;112.5°）接近者為追越船，負讓路義務
+對遇（Rule 14）：航向近乎相反且目標在船首方向，兩船各向右轉
+交叉（Rule 15）：目標在本船右舷 → 本船讓路；目標在左舷 → 本船直航
+讓路船（Rule 16）：及早、大幅行動，儘量避免橫越他船船首
+直航船（Rule 17）：保持航向船速；但讓路船未行動且危險逼近時亦須採取行動
+避碰行動（Rule 8）：行動須明顯、及早，並確認在安全距離通過</div>
+<p class="note">分類優先序：先判追越（Rule 13 明定追越義務優先），再判對遇，最後交叉。碰撞危險判定（教學門檻）：TCPA &gt; 0 且 CPA &lt; 安全門檻。實際規則以「方位變化不明顯且距離縮小」等綜合判斷為準（Rule 7）。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途，COLREGs 分類門檻與義務判定為示意／教學模型簡化，非官方航行指引，不得作為航行、操船或考試依據；實際適用請參閱《國際海上避碰規則》原文。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+var DEG=Math.PI/180;
+function wrap180(a){a=((a+180)%360+360)%360-180;return a;}
+function wrap360(a){return ((a%360)+360)%360;}
+function velocity(courseDeg,speedKn){ /* x=東、y=北（海里/小時） */
+  return {x:speedKn*Math.sin(courseDeg*DEG),y:speedKn*Math.cos(courseDeg*DEG)};
+}
+function bearingRange(from,to){
+  var dx=to.x-from.x,dy=to.y-from.y;
+  return {bearing:wrap360(Math.atan2(dx,dy)/DEG),range:Math.hypot(dx,dy),dx:dx,dy:dy};
+}
+/* CPA/TCPA：own/target = {x,y,course,speed}，單位 海里、節、小時 */
+function cpaTcpa(own,target){
+  var rx=target.x-own.x,ry=target.y-own.y;
+  var vo=velocity(own.course,own.speed),vt=velocity(target.course,target.speed);
+  var vx=vt.x-vo.x,vy=vt.y-vo.y;
+  var v2=vx*vx+vy*vy,range=Math.hypot(rx,ry);
+  if(v2<1e-12)return {cpa:range,tcpa:Infinity,range:range,relSpeed:0,
+    cpaPoint:{x:rx,y:ry},closing:false};
+  var tcpa=-(rx*vx+ry*vy)/v2;
+  var cx=rx+vx*Math.max(tcpa,0),cy=ry+vy*Math.max(tcpa,0);
+  return {cpa:Math.hypot(cx,cy),tcpa:tcpa,range:range,
+    relSpeed:Math.sqrt(v2),cpaPoint:{x:cx,y:cy},
+    closing:(rx*vx+ry*vy)<0};
+}
+var DEFAULTS={headOnCourseTol:10,headOnBearingTol:12,safeCpa:1.0};
+function classify(own,target,opts){
+  opts=opts||{};
+  var headOnCourseTol=opts.headOnCourseTol!=null?opts.headOnCourseTol:DEFAULTS.headOnCourseTol;
+  var headOnBearingTol=opts.headOnBearingTol!=null?opts.headOnBearingTol:DEFAULTS.headOnBearingTol;
+  var safeCpa=opts.safeCpa!=null?opts.safeCpa:DEFAULTS.safeCpa;
+  var br=bearingRange(own,target);
+  var relBearing=wrap180(br.bearing-own.course);       /* 目標相對本船船首，右舷為正 */
+  var brBack=bearingRange(target,own);
+  var relBearingOfOwn=wrap180(brBack.bearing-target.course); /* 本船相對目標船首 */
+  var courseDiff=wrap180(target.course-own.course);
+  var ct=cpaTcpa(own,target);
+  var closing=ct.closing&&ct.tcpa>0;
+  var risk=closing&&ct.cpa<safeCpa;
+  var type,side=null,ownObligation,targetObligation,rule,advice=[];
+  /* Rule 13 追越優先判定 */
+  var ownOvertaking=closing&&own.speed>target.speed&&Math.abs(relBearingOfOwn)>112.5;
+  var targetOvertaking=closing&&target.speed>own.speed&&Math.abs(relBearing)>112.5;
+  if(ownOvertaking){
+    type='overtaking';rule='Rule 13';
+    ownObligation='give-way';targetObligation='stand-on';
+    advice=['本船自目標船尾扇區接近，屬追越船，應避讓被追越船（Rule 13）。',
+      '保持足夠橫距通過，直至完全越過並清爽為止（Rule 13(d)）。'];
+  }else if(targetOvertaking){
+    type='being-overtaken';rule='Rule 13';
+    ownObligation='stand-on';targetObligation='give-way';
+    advice=['目標船自本船船尾扇區接近，屬追越船，應避讓本船（Rule 13）。',
+      '本船保持航向與船速（Rule 17），持續監測其通過距離。'];
+  }else if(Math.abs(Math.abs(courseDiff)-180)<=headOnCourseTol&&
+           Math.abs(relBearing)<=headOnBearingTol){
+    type='head-on';rule='Rule 14';
+    ownObligation='both-give-way';targetObligation='both-give-way';
+    advice=['兩船航向近乎相反、目標在船首方向，屬對遇局面（Rule 14）。',
+      '兩船各向右轉，左舷對左舷通過；改向須明顯可辨（Rule 8）。'];
+  }else if(relBearing>headOnBearingTol&&relBearing<=112.5){
+    type='crossing';side='starboard';rule='Rule 15';
+    ownObligation='give-way';targetObligation='stand-on';
+    advice=['目標在本船右舷交叉，本船為讓路船（Rule 15）。',
+      '及早大幅向右改向（或減速），避免橫越目標船首（Rule 15、16）。'];
+  }else if(relBearing<-headOnBearingTol&&relBearing>=-112.5){
+    type='crossing';side='port';rule='Rule 15';
+    ownObligation='stand-on';targetObligation='give-way';
+    advice=['目標在本船左舷交叉，本船為直航船（Rule 15）。',
+      '保持航向與船速（Rule 17）；若讓路船未及早行動且危險逼近，仍須採取避碰行動（Rule 17(b)）。'];
+  }else{
+    type='other';rule='Rule 7/8';
+    ownObligation='none';targetObligation='none';
+    advice=['未構成典型對遇／交叉／追越局面（或目標在船尾扇區但未追越）。',
+      '持續瞭望並以方位／距離變化評估碰撞危險（Rule 5、7）。'];
+  }
+  if(!risk&&type!=='other')
+    advice.push('目前 CPA 大於安全門檻或最近點已過，無立即碰撞危險，但仍應監測（Rule 7）。');
+  return {type:type,side:side,rule:rule,risk:risk,
+    ownObligation:ownObligation,targetObligation:targetObligation,advice:advice,
+    cpa:ct.cpa,tcpa:ct.tcpa,tcpaMin:ct.tcpa*60,range:br.range,bearing:br.bearing,
+    relBearing:relBearing,relBearingOfOwn:relBearingOfOwn,courseDiff:courseDiff,
+    relSpeed:ct.relSpeed,closing:closing,cpaPoint:ct.cpaPoint,safeCpa:safeCpa};
+}
+function tryAlteration(own,target,alterDeg){
+  var altered={x:own.x,y:own.y,course:wrap360(own.course+alterDeg),speed:own.speed};
+  var ct=cpaTcpa(altered,target);
+  return {course:altered.course,cpa:ct.cpa,tcpa:ct.tcpa,tcpaMin:ct.tcpa*60};
+}
+var PRESETS={
+  headon:{ownCourse:0,ownSpeed:12,tgtBearing:0,tgtRange:10,tgtCourse:180,tgtSpeed:12},
+  crossStbd:{ownCourse:0,ownSpeed:12,tgtBearing:45,tgtRange:8.5,tgtCourse:270,tgtSpeed:12},
+  crossPort:{ownCourse:0,ownSpeed:12,tgtBearing:315,tgtRange:8.5,tgtCourse:90,tgtSpeed:12},
+  overtake:{ownCourse:0,ownSpeed:16,tgtBearing:5,tgtRange:5,tgtCourse:0,tgtSpeed:9},
+  overtaken:{ownCourse:0,ownSpeed:9,tgtBearing:175,tgtRange:5,tgtCourse:0,tgtSpeed:16},
+  safe:{ownCourse:0,ownSpeed:12,tgtBearing:40,tgtRange:10,tgtCourse:200,tgtSpeed:10}
+};
+function shipsFromParams(p){
+  var own={x:0,y:0,course:p.ownCourse,speed:p.ownSpeed};
+  var target={x:p.tgtRange*Math.sin(p.tgtBearing*DEG),
+              y:p.tgtRange*Math.cos(p.tgtBearing*DEG),
+              course:p.tgtCourse,speed:p.tgtSpeed};
+  return {own:own,target:target};
+}
+
+/* ---------- UI ---------- */
+var $=function(id){return document.getElementById(id);};
+var result=null,ships=null,playMin=0,playing=true,lastTs=null;
+var TYPE_LABEL={'head-on':'對遇 Head-on','crossing':'交叉 Crossing',
+  'overtaking':'本船追越 Overtaking','being-overtaken':'被追越 Being overtaken',
+  'other':'其他／無典型局面'};
+var DUTY_LABEL={'give-way':'<span class="giveway">讓路船 Give-way</span>',
+  'stand-on':'<span class="standon">直航船 Stand-on</span>',
+  'both-give-way':'<span class="giveway">雙方讓路（各向右轉）</span>',
+  'none':'無特定義務（持續瞭望）'};
+function fmt(v,d){return v==null||!isFinite(v)?'—':v.toFixed(d==null?2:d);}
+function stat(k,v,u){return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+
+  ' <span class="u">'+u+'</span></div></div>';}
+function readParams(){
+  return {ownCourse:parseFloat($('ownCourse').value),ownSpeed:parseFloat($('ownSpeed').value),
+    tgtBearing:parseFloat($('tgtBearing').value),tgtRange:parseFloat($('tgtRange').value),
+    tgtCourse:parseFloat($('tgtCourse').value),tgtSpeed:parseFloat($('tgtSpeed').value)};
+}
+function run(){
+  var p=readParams();
+  ships=shipsFromParams(p);
+  var safe=parseFloat($('safeCpa').value);
+  result=classify(ships.own,ships.target,{safeCpa:safe});
+  var alter=parseFloat($('alter').value);
+  var alt=tryAlteration(ships.own,ships.target,alter);
+  $('ownCourseVal').textContent=fmt(p.ownCourse,0)+'°';
+  $('ownSpeedVal').textContent=fmt(p.ownSpeed,1)+' kn';
+  $('tgtBearingVal').textContent=fmt(p.tgtBearing,0)+'°';
+  $('tgtRangeVal').textContent=fmt(p.tgtRange,1)+' NM';
+  $('tgtCourseVal').textContent=fmt(p.tgtCourse,0)+'°';
+  $('tgtSpeedVal').textContent=fmt(p.tgtSpeed,1)+' kn';
+  $('safeVal').textContent=fmt(safe,1)+' NM';
+  $('alterVal').textContent=(alter>0?'+':'')+fmt(alter,0)+'°';
+  var label=TYPE_LABEL[result.type]+(result.side?
+    (result.side==='starboard'?'（目標在右舷）':'（目標在左舷）'):'')+
+    ' · '+result.rule;
+  $('classBadge').textContent=label;
+  var rb=$('riskBadge');
+  rb.textContent=result.risk?'⚠️ 有碰撞危險':'✓ 無立即碰撞危險';
+  rb.className='badge '+(result.risk?'danger':'safe');
+  $('stats').innerHTML=
+    stat('CPA',fmt(result.cpa,2),'NM')+
+    stat('TCPA',isFinite(result.tcpaMin)?fmt(result.tcpaMin,1):'∞','min')+
+    stat('目前距離',fmt(result.range,2),'NM')+
+    stat('目標方位',fmt(result.bearing,0),'°')+
+    stat('相對方位',fmt(result.relBearing,0),'°（右+）')+
+    stat('航向差',fmt(result.courseDiff,0),'°')+
+    stat('相對速度',fmt(result.relSpeed,1),'kn')+
+    stat('試行改向後 CPA',fmt(alt.cpa,2),'NM');
+  $('ownDuty').innerHTML='<p>'+DUTY_LABEL[result.ownObligation]+'</p><ul>'+
+    result.advice.map(function(a){return '<li>'+a+'</li>';}).join('')+'</ul>';
+  $('tgtDuty').innerHTML='<p>'+DUTY_LABEL[result.targetObligation]+'</p>'+
+    '<p class="note">目標航向 '+fmt(p.tgtCourse,0)+'°、船速 '+fmt(p.tgtSpeed,1)+
+    ' kn；本船位於目標相對方位 '+fmt(result.relBearingOfOwn,0)+'°。</p>';
+  $('alterNote').textContent=alter===0?
+    '拖動「試行改向」滑桿，看看本船改向後 CPA 如何變化（對遇／右舷交叉時向右轉通常能拉大 CPA）。':
+    '本船改向 '+(alter>0?'右轉 ':'左轉 ')+Math.abs(alter)+'°（新航向 '+fmt(alt.course,0)+
+    '°）後：CPA '+fmt(result.cpa,2)+' → '+fmt(alt.cpa,2)+' NM，TCPA '+
+    fmt(alt.tcpaMin,1)+' min。'+(alt.cpa>=safe?'已達安全門檻。':'仍小於安全門檻，需更大改向或減速。');
+  draw();
+}
+function ctxOf(id){var cv=$(id);if(!cv||!cv.getContext)return null;
+  try{return cv.getContext('2d');}catch(e){return null;}}
+function posAt(ship,tHours){
+  var v=velocity(ship.course,ship.speed);
+  return {x:ship.x+v.x*tHours,y:ship.y+v.y*tHours};
+}
+function draw(){
+  var cv=$('plot'),ctx=ctxOf('plot');if(!ctx||!ships)return;
+  var W=cv.width,H=cv.height;
+  var tHorizon=Math.max(0.6,Math.min(2,(isFinite(result.tcpa)?result.tcpa:0.5)*1.6));
+  var pts=[ships.own,ships.target,posAt(ships.own,tHorizon),posAt(ships.target,tHorizon)];
+  var maxAbs=4,i;
+  for(i=0;i<pts.length;i++)maxAbs=Math.max(maxAbs,Math.abs(pts[i].x),Math.abs(pts[i].y));
+  maxAbs*=1.15;
+  var sc=Math.min(W,H)/2/maxAbs;
+  function px(p){return [W/2+p.x*sc,H/2-p.y*sc];}
+  ctx.clearRect(0,0,W,H);
+  /* 距離環與方位線 */
+  ctx.strokeStyle='rgba(79,195,247,.16)';ctx.lineWidth=1;
+  for(var r=2;r<=maxAbs;r+=2){ctx.beginPath();ctx.arc(W/2,H/2,r*sc,0,7);ctx.stroke();
+    ctx.fillStyle='#9db4c6';ctx.font='12px sans-serif';
+    ctx.fillText(r+' NM',W/2+4,H/2-r*sc+14);}
+  for(var a=0;a<360;a+=30){var rad=a*DEG;
+    ctx.beginPath();ctx.moveTo(W/2,H/2);
+    ctx.lineTo(W/2+Math.sin(rad)*maxAbs*sc,H/2-Math.cos(rad)*maxAbs*sc);ctx.stroke();}
+  ctx.fillStyle='#9db4c6';ctx.font='16px sans-serif';ctx.fillText('N ↑',14,24);
+  /* 預測航跡 */
+  function track(ship,color){
+    var p0=px(ship),p1=px(posAt(ship,tHorizon));
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.setLineDash([7,6]);
+    ctx.beginPath();ctx.moveTo(p0[0],p0[1]);ctx.lineTo(p1[0],p1[1]);ctx.stroke();
+    ctx.setLineDash([]);
+    /* 每 10 分鐘刻度 */
+    ctx.fillStyle=color;
+    for(var m=10;m<=tHorizon*60;m+=10){var pm=px(posAt(ship,m/60));
+      ctx.beginPath();ctx.arc(pm[0],pm[1],3,0,7);ctx.fill();}
+  }
+  track(ships.own,'#4fc3f7');track(ships.target,'#ffb454');
+  /* CPA 相對位置標記（以本船初始位置為原點的相對座標） */
+  if(isFinite(result.tcpa)&&result.tcpa>0){
+    var pc=px({x:result.cpaPoint.x,y:result.cpaPoint.y});
+    ctx.strokeStyle='#ef5350';ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.arc(pc[0],pc[1],9,0,7);ctx.stroke();
+    ctx.fillStyle='#ef5350';ctx.font='13px sans-serif';
+    ctx.fillText('CPA '+result.cpa.toFixed(2)+' NM',pc[0]+13,pc[1]+4);
+    /* 相對運動線 */
+    var pt0=px(ships.target);
+    ctx.strokeStyle='rgba(239,83,80,.55)';ctx.setLineDash([3,5]);
+    ctx.beginPath();ctx.moveTo(pt0[0],pt0[1]);ctx.lineTo(pc[0],pc[1]);ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  /* 船舶（依播放時間） */
+  function drawShip(ship,color,label){
+    var p=posAt(ship,playMin/60),pp=px(p);
+    ctx.save();ctx.translate(pp[0],pp[1]);ctx.rotate(ship.course*DEG);
+    ctx.fillStyle=color;ctx.strokeStyle='#e8f1f8';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(0,-20);ctx.lineTo(8,-6);ctx.lineTo(8,16);
+    ctx.lineTo(-8,16);ctx.lineTo(-8,-6);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle=color;ctx.font='14px sans-serif';
+    ctx.fillText(label,pp[0]+14,pp[1]-12);
+  }
+  drawShip(ships.own,'#4fc3f7','本船 '+ships.own.course.toFixed(0)+'°/'+ships.own.speed+'kn');
+  drawShip(ships.target,'#ffb454','目標 '+ships.target.course.toFixed(0)+'°/'+ships.target.speed+'kn');
+  $('clock').textContent='模擬時間 t = '+playMin.toFixed(1)+' min'+
+    (isFinite(result.tcpaMin)?'（TCPA '+result.tcpaMin.toFixed(1)+' min）':'');
+}
+function tick(ts){
+  if(lastTs!=null&&playing){
+    playMin+=(ts-lastTs)/1000*2; /* 2 模擬分鐘 / 秒 */
+    var cap=isFinite(result.tcpaMin)?Math.max(result.tcpaMin*1.4,10):60;
+    if(playMin>cap)playMin=cap;
+    draw();
+  }
+  lastTs=ts;
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(tick);
+}
+['ownCourse','ownSpeed','tgtBearing','tgtRange','tgtCourse','tgtSpeed','safeCpa','alter']
+.forEach(function(id){$(id).addEventListener('input',run);
+  $(id).addEventListener('change',run);});
+document.querySelectorAll('[data-preset]').forEach(function(b){
+  b.addEventListener('click',function(){
+    var p=PRESETS[b.getAttribute('data-preset')];
+    $('ownCourse').value=p.ownCourse;$('ownSpeed').value=p.ownSpeed;
+    $('tgtBearing').value=p.tgtBearing;$('tgtRange').value=p.tgtRange;
+    $('tgtCourse').value=p.tgtCourse;$('tgtSpeed').value=p.tgtSpeed;
+    $('alter').value=0;playMin=0;run();});});
+$('playBtn').addEventListener('click',function(){
+  playing=!playing;this.textContent=playing?'⏸ 暫停':'▶ 播放';
+  this.classList.toggle('on',playing);});
+$('restartBtn').addEventListener('click',function(){playMin=0;draw();});
+run();
+if(typeof requestAnimationFrame==='function')requestAnimationFrame(tick);
+
+window.__app={wrap180:wrap180,wrap360:wrap360,velocity:velocity,
+  bearingRange:bearingRange,cpaTcpa:cpaTcpa,classify:classify,
+  tryAlteration:tryAlteration,PRESETS:PRESETS,shipsFromParams:shipsFromParams,
+  DEFAULTS:DEFAULTS};
+})();
+</script>
+</body>
+</html>
